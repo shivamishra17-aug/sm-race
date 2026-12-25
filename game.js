@@ -1,11 +1,21 @@
-const { width, height } = window.screen;
-const gameWidth = 960;
-const gameHeight = 540;
+const GAME_WIDTH = 960;
+const GAME_HEIGHT = 540;
+const WORLD_WIDTH = 4000;
+
+let bike;
+let distanceText;
+let speedText;
+let sky;
+let celestial;
+let stars;
+let controls;
+let night = false;
 
 const config = {
   type: Phaser.AUTO,
-  width: gameWidth,
-  height: gameHeight,
+  width: GAME_WIDTH,
+  height: GAME_HEIGHT,
+  backgroundColor: "#87ceeb",
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH
@@ -14,83 +24,92 @@ const config = {
     default: "arcade",
     arcade: { gravity: { y: 900 }, debug: false }
   },
-  scene: {
-    preload,
-    create,
-    update
-  }
+  scene: { preload, create, update }
 };
-
-let bike;
-let terrain;
-let controls;
-let distanceText;
-let speedText;
-let sky;
-let celestial;
-let stars;
 
 new Phaser.Game(config);
 
 function preload() {
-  this.load.image("bike", "https://labs.phaser.io/assets/sprites/car90.png");
+  const drawing = this.make.graphics({ x: 0, y: 0, add: false });
+  drawing.lineStyle(5, 0x222222);
+  drawing.strokeCircle(25, 42, 13);
+  drawing.strokeCircle(75, 42, 13);
+  drawing.lineStyle(4, 0x2879d0);
+  drawing.lineBetween(25, 42, 42, 25);
+  drawing.lineBetween(42, 25, 75, 42);
+  drawing.lineBetween(25, 42, 60, 42);
+  drawing.lineBetween(60, 42, 42, 25);
+  drawing.lineStyle(4, 0x333333);
+  drawing.lineBetween(42, 25, 37, 12);
+  drawing.fillStyle(0xffcc99);
+  drawing.fillCircle(45, 9, 7);
+  drawing.lineStyle(6, 0xe74c3c);
+  drawing.lineBetween(43, 19, 55, 34);
+  drawing.lineBetween(55, 34, 60, 42);
+  drawing.generateTexture("bike", 100, 60);
+  drawing.destroy();
 }
 
 function create() {
-  sky = this.add.rectangle(gameWidth / 2, gameHeight / 2, gameWidth, gameHeight, 0x87ceeb);
+  sky = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x87ceeb)
+    .setScrollFactor(0)
+    .setDepth(-10);
+
   stars = this.add.group();
-
   for (let i = 0; i < 40; i++) {
-    const star = this.add.circle(
-      Phaser.Math.Between(0, gameWidth),
-      Phaser.Math.Between(20, 300),
-      2,
-      0xffffff
-    ).setAlpha(0);
-
-    stars.add(star);
+    stars.add(
+      this.add.circle(
+        Phaser.Math.Between(0, GAME_WIDTH),
+        Phaser.Math.Between(20, 300),
+        2,
+        0xffffff
+      ).setAlpha(0).setScrollFactor(0).setDepth(-9)
+    );
   }
 
-  celestial = this.add.circle(770, 90, 48, 0xffdd55);
+  celestial = this.add.circle(770, 90, 42, 0xffdd55)
+    .setScrollFactor(0)
+    .setDepth(-8);
 
-  terrain = this.physics.add.staticGroup();
+  const ground = this.add.rectangle(WORLD_WIDTH / 2, 490, WORLD_WIDTH, 100, 0x79502b);
+  this.physics.add.existing(ground, true);
+  this.add.rectangle(WORLD_WIDTH / 2, 440, WORLD_WIDTH, 10, 0x58a84f).setDepth(1);
 
-  const ground = terrain.create(480, 500, null).setDisplaySize(960, 80).setVisible(false);
-  ground.body.updateFromGameObject();
-
-  const road = this.add.rectangle(480, 500, 2000, 80, 0x654321);
-  road.setDepth(-1);
-
-  bike = this.physics.add.sprite(180, 420, "bike");
-  bike.setBounce(0.15);
+  bike = this.physics.add.sprite(180, 380, "bike");
+  bike.setBounce(0.05);
   bike.setCollideWorldBounds(true);
-  bike.setScale(0.7);
+  bike.setMaxVelocity(360, 900);
+  bike.setDragX(260);
+  bike.setDepth(2);
+  this.physics.add.collider(bike, ground);
 
-  this.physics.add.collider(bike, terrain);
-
-  controls = this.input.addPointer(2);
+  controls = { accelerating: false, braking: false };
   createButtons(this);
 
   distanceText = this.add.text(20, 20, "Distance: 0 m", {
     fontSize: "24px",
-    fill: "#ffffff",
+    color: "#ffffff",
     stroke: "#000000",
     strokeThickness: 4
-  });
+  }).setScrollFactor(0).setDepth(100);
 
   speedText = this.add.text(20, 52, "Speed: 0", {
     fontSize: "24px",
-    fill: "#ffffff",
+    color: "#ffffff",
     stroke: "#000000",
     strokeThickness: 4
-  });
+  }).setScrollFactor(0).setDepth(100);
 
-  this.cameras.main.setBounds(0, 0, 2000, gameHeight);
+  this.add.text(GAME_WIDTH / 2, 28, "Hold GO to ride", {
+    fontSize: "20px",
+    color: "#ffffff",
+    stroke: "#000000",
+    strokeThickness: 3
+  }).setOrigin(0.5).setScrollFactor(0).setDepth(100);
+
+  this.physics.world.setBounds(0, 0, WORLD_WIDTH, GAME_HEIGHT);
+  this.cameras.main.setBounds(0, 0, WORLD_WIDTH, GAME_HEIGHT);
   this.cameras.main.startFollow(bike, true, 0.08, 0.08);
-  this.cameras.main.setZoom(1);
-
-  distanceText.setScrollFactor(0);
-  speedText.setScrollFactor(0);
 
   this.time.addEvent({
     delay: 15000,
@@ -101,66 +120,53 @@ function create() {
 }
 
 function update() {
-  const pointer = this.input.activePointer;
-  const gamePointerX = pointer.x / this.scale.displayScaleX;
-
-  let accelerate = false;
-  let brake = false;
-
-  if (controls.pointer1.isDown || controls.pointer2.isDown) {
-    const points = [controls.pointer1, controls.pointer2];
-
-    points.forEach((point) => {
-      if (point.isDown) {
-        if (point.x < window.innerWidth / 2) brake = true;
-        else accelerate = true;
-      }
-    });
-  }
-
-  if (accelerate) {
-    bike.setAccelerationX(260);
-  } else if (brake) {
-    bike.setAccelerationX(-180);
+  if (controls.accelerating) {
+    bike.setAccelerationX(280);
+  } else if (controls.braking) {
+    bike.setAccelerationX(-220);
   } else {
     bike.setAccelerationX(0);
   }
 
   const speed = Math.round(Math.abs(bike.body.velocity.x) / 4);
   const distance = Math.max(0, Math.round((bike.x - 180) / 10));
-
   speedText.setText("Speed: " + speed);
   distanceText.setText("Distance: " + distance + " m");
 }
 
 function createButtons(scene) {
-  const left = scene.add.circle(110, 460, 52, 0x000000, 0.45)
+  const brakeButton = scene.add.circle(110, 460, 52, 0x000000, 0.5)
     .setScrollFactor(0)
+    .setDepth(100)
+    .setInteractive();
+  const goButton = scene.add.circle(850, 460, 52, 0x000000, 0.5)
+    .setScrollFactor(0)
+    .setDepth(100)
     .setInteractive();
 
-  const right = scene.add.circle(850, 460, 52, 0x000000, 0.45)
-    .setScrollFactor(0)
-    .setInteractive();
+  brakeButton.on("pointerdown", () => { controls.braking = true; });
+  brakeButton.on("pointerup", () => { controls.braking = false; });
+  brakeButton.on("pointerupoutside", () => { controls.braking = false; });
+  goButton.on("pointerdown", () => { controls.accelerating = true; });
+  goButton.on("pointerup", () => { controls.accelerating = false; });
+  goButton.on("pointerupoutside", () => { controls.accelerating = false; });
 
-  left.setDepth(100);
-  right.setDepth(100);
+  scene.add.text(110, 460, "BRAKE", {
+    fontSize: "16px",
+    color: "#ffffff",
+    fontStyle: "bold"
+  }).setOrigin(0.5).setScrollFactor(0).setDepth(101);
 
-  scene.add.text(93, 445, "◀", { fontSize: "42px", color: "#ffffff" }).setScrollFactor(0).setDepth(101);
-  scene.add.text(833, 445, "▶", { fontSize: "42px", color: "#ffffff" }).setScrollFactor(0).setDepth(101);
+  scene.add.text(850, 460, "GO", {
+    fontSize: "20px",
+    color: "#ffffff",
+    fontStyle: "bold"
+  }).setOrigin(0.5).setScrollFactor(0).setDepth(101);
 }
-
-let night = false;
 
 function toggleTheme() {
   night = !night;
-
-  if (night) {
-    sky.setFillStyle(0x08142a);
-    celestial.setFillStyle(0xdde7ff);
-    stars.children.iterate((star) => star.setAlpha(1));
-  } else {
-    sky.setFillStyle(0x87ceeb);
-    celestial.setFillStyle(0xffdd55);
-    stars.children.iterate((star) => star.setAlpha(0));
-  }
+  sky.setFillStyle(night ? 0x08142a : 0x87ceeb);
+  celestial.setFillStyle(night ? 0xdde7ff : 0xffdd55);
+  stars.getChildren().forEach((star) => star.setAlpha(night ? 1 : 0));
 }
